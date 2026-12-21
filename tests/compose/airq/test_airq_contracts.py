@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import time
+from datetime import datetime
 from pathlib import Path
 
 import httpx
@@ -26,7 +27,10 @@ pytestmark = [pytest.mark.integration, pytest.mark.airq]
 
 class ReadingResponse(BaseModel):
     station_id: str
-    aqi: int | float
+    station_name: str
+    co2_ppm: float
+    pm25_ug_m3: float
+    observed_at: datetime
 
 
 def test_airq_metrics_contract_and_cardinality_cap(sut_urls: tuple[str, str]) -> None:
@@ -52,13 +56,13 @@ def test_airq_recording_rules_not_empty_in_prometheus(
     obs_time_scale: float,
 ) -> None:
     pub, _ = sut_urls
-    for _ in range(5):
-        r = httpx.get(f"{pub}/api/v1/readings/lp-west-01", timeout=2.0)
-        if r.status_code == 200:
-            ReadingResponse.model_validate(r.json())
-
-    t0 = time.time()
-    prom.wait_for_scrape_after("airq-api", t0, timeout=10.0, time_scale=obs_time_scale)
+    # Seed 2 distinct scrapes so Prometheus rate([5m]) has >=2 samples
+    for _ in range(2):
+        for _ in range(3):
+            r = httpx.get(f"{pub}/api/v1/readings/lp-west-01", timeout=2.0)
+            if r.status_code == 200:
+                ReadingResponse.model_validate(r.json())
+        prom.wait_for_scrape_after("airq-api", time.time(), timeout=10.0, time_scale=obs_time_scale)
 
     doc = yaml.safe_load(lab_rules_path.read_text(encoding="utf-8"))
     rec_names = [
@@ -68,9 +72,12 @@ def test_airq_recording_rules_not_empty_in_prometheus(
         if "record" in rule
     ]
     assert rec_names
+    prom.wait_for_eval_after(
+        "airq-api.slo-recording", time.time(), timeout=40.0, time_scale=obs_time_scale
+    )
     eventually(
         lambda: all(prom.query(name).get("result") for name in rec_names),
-        timeout=15.0,
+        timeout=20.0,
         time_scale=obs_time_scale,
         description="all airq-api recording rules return non-empty vectors",
     )
@@ -90,14 +97,20 @@ def test_airq_fault_injection_drives_slo_error_expression(
             json={"error_rate": 1.0, "latency_ms": 0},
             timeout=2.0,
         ).raise_for_status()
-        for _ in range(15):
-            httpx.get(f"{pub}/api/v1/readings/lp-west-01", timeout=2.0)
+        # Generate failing traffic across 2 scrapes so rate(status_code="500"[5m]) > 0
+        for _ in range(2):
+            for _ in range(10):
+                httpx.get(f"{pub}/api/v1/readings/lp-west-01", timeout=2.0)
+            prom.wait_for_scrape_after(
+                "airq-api", time.time(), timeout=10.0, time_scale=obs_time_scale
+            )
 
-        t0 = time.time()
-        prom.wait_for_scrape_after("airq-api", t0, timeout=10.0, time_scale=obs_time_scale)
+        prom.wait_for_eval_after(
+            "airq-api.slo-recording", time.time(), timeout=40.0, time_scale=obs_time_scale
+        )
         eventually(
             lambda: scalar(prom.query("slo:sli_error:ratio_rate5m")) > (14.4 * 0.005),
-            timeout=15.0,
+            timeout=20.0,
             time_scale=obs_time_scale,
             description="airq-api 5m error burn rate crosses 14.4x SLO threshold",
         )

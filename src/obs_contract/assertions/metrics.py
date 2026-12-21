@@ -89,7 +89,7 @@ def assert_naming(
             continue
         if not METRIC_NAME_RE.match(name):
             raise ContractViolation(f"Metric {name!r} violates lowercase snake_case naming.")
-        if fam.metric_type == "counter":
+        if fam.metric_type == "counter" and fam.samples:
             # prometheus_client normalizes counter family names without `_total` in .name,
             # while emitted samples MUST end with `_total`.
             sample_names = {s.name for s in fam.samples}

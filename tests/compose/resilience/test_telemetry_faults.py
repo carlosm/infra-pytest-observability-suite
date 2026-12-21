@@ -1,9 +1,16 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+
 import pytest
 
 from obs_contract.assertions import assert_alert_firing, assert_notification, scalar
-from obs_contract.clients import PrometheusClient, ToxiproxyClient, WebhookSinkClient
+from obs_contract.clients import (
+    AlertmanagerClient,
+    PrometheusClient,
+    ToxiproxyClient,
+    WebhookSinkClient,
+)
 from obs_contract.wait import eventually
 
 pytestmark = [pytest.mark.integration, pytest.mark.resilience]
@@ -63,17 +70,30 @@ def test_scrape_path_fault_triggers_target_down_and_recovers(
 
 def test_receiver_outage_increments_failed_notifications_and_recovers(
     prom: PrometheusClient,
+    alertmanager: AlertmanagerClient,
     toxiproxy: ToxiproxyClient,
     sink: WebhookSinkClient,
+    run_id: str,
     obs_time_scale: float,
 ) -> None:
-    # Verify Alertmanager failure metric increments when downstream webhook proxy is disabled
     before = scalar(prom.query('alertmanager_notifications_failed_total{integration="webhook"}'))
     sink.clear()
-    with (
-        toxiproxy.toxic("am_webhook", disable_proxy=True),
-        toxiproxy.toxic("exporter_scrape", disable_proxy=True),
-    ):
+    ends = (datetime.now(tz=UTC) + timedelta(seconds=60)).isoformat().replace("+00:00", "Z")
+    with toxiproxy.toxic("am_webhook", disable_proxy=True):
+        alertmanager.post_alerts(
+            [
+                {
+                    "labels": {
+                        "alertname": "SuiteReceiverOutageTest",
+                        "severity": "page",
+                        "service": "outage-test",
+                        "run_id": run_id,
+                    },
+                    "annotations": {"runbook_url": "https://example.invalid/rb.md"},
+                    "endsAt": ends,
+                }
+            ]
+        )
         eventually(
             lambda: (
                 scalar(prom.query('alertmanager_notifications_failed_total{integration="webhook"}'))
@@ -83,3 +103,29 @@ def test_receiver_outage_increments_failed_notifications_and_recovers(
             time_scale=obs_time_scale,
             description="Alertmanager failed notifications counter increments",
         )
+
+    # Re-posting/resend delivers once proxy recovers
+    alertmanager.post_alerts(
+        [
+            {
+                "labels": {
+                    "alertname": "SuiteReceiverRecoveredTest",
+                    "severity": "page",
+                    "service": "outage-test",
+                    "run_id": run_id,
+                },
+                "annotations": {"runbook_url": "https://example.invalid/rb.md"},
+                "endsAt": ends,
+            }
+        ]
+    )
+    eventually(
+        lambda: assert_notification(
+            sink.received(path="/pager", run_id=run_id),
+            "SuiteReceiverRecoveredTest",
+            run_id=run_id,
+        ),
+        timeout=15.0,
+        time_scale=obs_time_scale,
+        description="webhook recovers after clearing am_webhook outage",
+    )

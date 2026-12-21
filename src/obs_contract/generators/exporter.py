@@ -35,6 +35,7 @@ class SyntheticExporterState:
             registry=self.registry,
         )
         self._counter_val = 0.0
+        self.counter.labels(route="/api/v1/readings", status_code="200", run_id="init").inc(0)
 
     def apply_control(self, payload: dict[str, Any]) -> dict[str, Any]:
         with self._lock:
