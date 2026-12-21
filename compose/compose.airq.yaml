@@ -12,8 +12,8 @@ services:
     volumes:
       - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./prometheus/rules:/etc/prometheus/rules:ro
-      - ./prometheus/scrape.airq.yml:/etc/prometheus/scrape.d/airq.yml:ro
-      - ${LAB_DIR:-../k8s-gitops-observability-lab}/charts/airq-api/rules/airq-api.rules.yaml:/etc/prometheus/lab-rules/airq-api.rules.yaml:ro
+      - ./prometheus/scrape.airq.yml:/etc/prometheus/airq-scrape/airq.yml:ro
+      - ${LAB_DIR:-../k8s-gitops-observability-lab}/charts/airq-api/rules/airq-api.rules.yaml:/etc/prometheus/airq-rules/airq-api.rules.yaml:ro
     depends_on:
       - alertmanager
       - toxiproxy

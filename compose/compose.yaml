@@ -49,8 +49,6 @@ services:
     volumes:
       - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./prometheus/rules:/etc/prometheus/rules:ro
-      - ./prometheus/lab-rules:/etc/prometheus/lab-rules:ro
-      - ./prometheus/scrape.d:/etc/prometheus/scrape.d:ro
     ports:
       - "9090:9090"
     depends_on:
