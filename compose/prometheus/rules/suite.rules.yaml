@@ -1,0 +1,23 @@
+groups:
+  - name: obs.suite.fast
+    interval: 1s
+    rules:
+      - alert: SuiteTargetDown
+        expr: up{job="synthetic-exporter"} == 0
+        for: 2s
+        labels:
+          severity: page
+          service: synthetic-exporter
+        annotations:
+          summary: "Synthetic exporter scrape failing"
+          runbook_url: "https://github.com/carlosm/infra-pytest-observability-suite#contracts"
+
+      - alert: SuiteHighErrorRatio
+        expr: obs_synthetic_error_ratio >= 0.5
+        for: 2s
+        labels:
+          severity: page
+          service: synthetic-exporter
+        annotations:
+          summary: "Synthetic error ratio >= 50%"
+          runbook_url: "https://github.com/carlosm/infra-pytest-observability-suite#contracts"

@@ -1,0 +1,20 @@
+services:
+  airq-api:
+    build:
+      context: ${LAB_DIR:-../k8s-gitops-observability-lab}/app
+    environment:
+      ENABLE_FAULT_INJECTION: "true"
+    ports:
+      - "8080:8080"
+      - "8081:8081"
+
+  prometheus:
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/rules:/etc/prometheus/rules:ro
+      - ./prometheus/scrape.airq.yml:/etc/prometheus/scrape.d/airq.yml:ro
+      - ${LAB_DIR:-../k8s-gitops-observability-lab}/charts/airq-api/rules/airq-api.rules.yaml:/etc/prometheus/lab-rules/airq-api.rules.yaml:ro
+    depends_on:
+      - alertmanager
+      - toxiproxy
+      - airq-api

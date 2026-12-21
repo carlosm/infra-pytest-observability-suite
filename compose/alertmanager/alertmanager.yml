@@ -1,0 +1,29 @@
+global:
+  resolve_timeout: 15s
+
+route:
+  receiver: pager
+  group_by: ["alertname", "service", "run_id"]
+  group_wait: 1s
+  group_interval: 1s
+  repeat_interval: 30s
+  routes:
+    - matchers: ['severity="page"']
+      receiver: pager
+    - matchers: ['severity="ticket"']
+      receiver: ticket
+
+inhibit_rules:
+  - source_matchers: ['severity="page"']
+    target_matchers: ['severity="ticket"']
+    equal: ["service", "run_id"]
+
+receivers:
+  - name: pager
+    webhook_configs:
+      - url: http://toxiproxy:19094/pager
+        send_resolved: true
+  - name: ticket
+    webhook_configs:
+      - url: http://webhook-sink:18080/ticket
+        send_resolved: true

@@ -1,0 +1,14 @@
+[
+  {
+    "name": "exporter_scrape",
+    "listen": "0.0.0.0:19101",
+    "upstream": "synthetic-exporter:9101",
+    "enabled": true
+  },
+  {
+    "name": "am_webhook",
+    "listen": "0.0.0.0:19094",
+    "upstream": "webhook-sink:18080",
+    "enabled": true
+  }
+]

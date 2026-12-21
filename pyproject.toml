@@ -1,0 +1,71 @@
+[project]
+name = "pytest-obs-contract"
+version = "0.1.0"
+description = "Pytest plugin and runtime resilience suite verifying Prometheus, Alertmanager, Loki, and telemetry contracts"
+readme = "README.md"
+license = { text = "Apache-2.0" }
+requires-python = ">=3.12"
+classifiers = [
+    "Framework :: Pytest",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Software Development :: Testing",
+    "Topic :: System :: Monitoring",
+]
+dependencies = [
+    "httpx>=0.27.0,<1.0.0",
+    "prometheus-client>=0.21.0,<1.0.0",
+    "pydantic>=2.9.0,<3.0.0",
+    "pytest>=8.3.0,<9.0.0",
+    "pyyaml>=6.0.2,<7.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "hypothesis>=6.115.0,<7.0.0",
+    "mypy>=1.13.0,<2.0.0",
+    "pytest-cov>=6.0.0,<7.0.0",
+    "pytest-socket>=0.7.0,<1.0.0",
+    "ruff>=0.8.0,<1.0.0",
+    "types-PyYAML>=6.0.12,<7.0.0",
+]
+
+[project.entry-points.pytest11]
+obs_contract = "obs_contract.plugin"
+
+[project.scripts]
+obs-synthetic-exporter = "obs_contract.generators.exporter:main"
+obs-webhook-sink = "obs_contract.sinks.webhook:main"
+
+[build-system]
+requires = ["setuptools>=75.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+warn_unused_configs = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers --strict-config"
+xfail_strict = true
+
+[tool.coverage.run]
+source = ["src/obs_contract"]
+
+[tool.coverage.report]
+exclude_lines = [
+    "pragma: no cover",
+    "if __name__ == .__main__.:",
+]

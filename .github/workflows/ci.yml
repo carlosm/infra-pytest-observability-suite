@@ -1,0 +1,92 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - run: |
+          ruff check src tests
+          mypy src tests
+
+  unit:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        python-version: ["3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: pip install -e ".[dev]"
+      - run: |
+          coverage run -m pytest -m unit --disable-socket --junitxml=reports/unit.xml
+          coverage report -m --fail-under=70
+
+  compose:
+    needs: unit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: carlosm/k8s-gitops-observability-lab
+          path: lab
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - name: Start observability compose stack + airq-api
+        run: LAB_DIR="$GITHUB_WORKSPACE/lab" docker compose -f compose/compose.yaml -f compose/compose.airq.yaml up -d --build
+      - name: Wait for core endpoints before test session
+        run: |
+          python3 - <<'PY'
+          import time, httpx
+          urls = [
+              "http://127.0.0.1:9090/-/ready",
+              "http://127.0.0.1:9093/-/ready",
+              "http://127.0.0.1:3100/ready",
+              "http://127.0.0.1:8474/version",
+              "http://127.0.0.1:18080/healthz",
+              "http://127.0.0.1:9101/healthz",
+              "http://127.0.0.1:8081/healthz",
+          ]
+          deadline = time.monotonic() + 90
+          while time.monotonic() < deadline:
+              ok_all = True
+              for u in urls:
+                  try:
+                      if httpx.get(u, timeout=2.0).status_code != 200:
+                          ok_all = False
+                          break
+                  except Exception:
+                      ok_all = False
+                      break
+              if ok_all:
+                  print("All 7 endpoints ready!")
+                  raise SystemExit(0)
+              time.sleep(2)
+          raise SystemExit("Timed out waiting for compose endpoints")
+          PY
+      - name: Run full live integration and resilience suite
+        run: pytest -m integration --obs-require-stack --obs-time-scale 2.0 --lab-rules lab/charts/airq-api/rules/airq-api.rules.yaml --junitxml=reports/integration.xml
+      - name: Collect compose logs on failure
+        if: failure()
+        run: LAB_DIR="$GITHUB_WORKSPACE/lab" docker compose -f compose/compose.yaml -f compose/compose.airq.yaml logs --no-color > reports/compose.log || true
+      - name: Tear down stack
+        if: always()
+        run: LAB_DIR="$GITHUB_WORKSPACE/lab" docker compose -f compose/compose.yaml -f compose/compose.airq.yaml down -v || true
