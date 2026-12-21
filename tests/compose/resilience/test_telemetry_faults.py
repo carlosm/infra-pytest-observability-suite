@@ -76,7 +76,9 @@ def test_receiver_outage_increments_failed_notifications_and_recovers(
     run_id: str,
     obs_time_scale: float,
 ) -> None:
-    before = scalar(prom.query('alertmanager_notifications_failed_total{integration="webhook"}'))
+    before = scalar(
+        prom.query('sum(alertmanager_notifications_failed_total{integration="webhook"})')
+    )
     sink.clear()
     ends = (datetime.now(tz=UTC) + timedelta(seconds=60)).isoformat().replace("+00:00", "Z")
     with toxiproxy.toxic("am_webhook", disable_proxy=True):
@@ -96,7 +98,11 @@ def test_receiver_outage_increments_failed_notifications_and_recovers(
         )
         eventually(
             lambda: (
-                scalar(prom.query('alertmanager_notifications_failed_total{integration="webhook"}'))
+                scalar(
+                    prom.query(
+                        'sum(alertmanager_notifications_failed_total{integration="webhook"})'
+                    )
+                )
                 > before
             ),
             timeout=20.0,
